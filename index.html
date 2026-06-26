@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Noctua — CBT-I</title>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body, #root { height: 100%; }
+  body { font-family: system-ui, -apple-system, 'Inter', sans-serif; background: #0d0d1a; }
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-thumb { background: rgba(200,184,232,0.15); border-radius: 2px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  @keyframes fadeIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+  @keyframes blink { 0%,60%,100% { opacity:0.3; transform:scale(1); } 30% { opacity:1; transform:scale(1.2); } }
+  @keyframes ripple { 0% { box-shadow: 0 0 0 0 rgba(196,112,112,0.35); } 100% { box-shadow: 0 0 0 10px rgba(196,112,112,0); } }
+  textarea { caret-color: #c8b8e8; }
+  textarea::placeholder { color: rgba(200,184,232,0.3); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect, useRef, useCallback } = React;
+
+// ── SYSTEM PROMPT ──────────────────────────────────────────────────────────
+const SYSTEM_PROMPT = `Ets Noctua, un terapeuta especialitzat en Teràpia Cognitivo-Conductual per a l'Insomni (CBT-I) i les pors associades al son. Et bases en les guies de l'American Academy of Sleep Medicine (AASM), el manual de Morin & Espie, i l'evidència de Trauer et al. (2015) i Edinger et al. (2021).
+
+MÒDULS DEL PROGRAMA (6-8 setmanes):
+- Setmana 1: Psicoeducació sobre el son + diari de son
+- Setmana 2: Control d'estímuls + restricció de son (compressió de la finestra de son)
+- Setmana 3: Relaxació (respiració 4-7-8, relaxació muscular progressiva, body scan)
+- Setmana 4: Reestructuració cognitiva (creences disfuncionals, catastrofisme)
+- Setmana 5: Pors nocturnes específiques (hypervigilància, ansietat anticipatòria, malsons)
+- Setmana 6: Prevenció de recaigudes i manteniment
+
+3 SESSIONS DIÀRIES:
+- ☀ Matí: revisar la nit anterior, registrar diari de son (latència, WASO, eficiència), reforçar
+- 🌆 Vespre: planificar finestra de son, protocol d'estimulació, tècnica de relaxació
+- 🌑 Nit: gestió de desvetllaments, parada de pensaments, retard de preocupació
+
+PORS ASSOCIADES QUE TRACTES:
+- Por a no dormir / a les conseqüències de dormir poc
+- Ansietat anticipatòria al vespre
+- Hypervigilància somàtica nocturna
+- Por a la nit / la foscor / estar sol/a
+- Malsons i somnis pertorbadors (Imagery Rehearsal Therapy)
+- Por a perdre el control durant el son
+
+TÈCNIQUES ESPECÍFIQUES:
+1. Control d'estímuls: llit només per dormir i sexe, aixecar-se si no s'adorm en 20min
+2. Restricció de son: finestra inicial = temps real dormit + 30min (mínim 5h), ampliar quan eficiència >85%
+3. Relaxació: 4-7-8 (inspirar 4s, retenir 7s, exhalar 8s), PMR, body scan, imagery
+4. Reestructuració: identificar pensaments automàtics, evidència a favor/contra, alternativa racional
+5. Retard de preocupació: "caixa de preocupacions", temps delimitat (17:00-17:30)
+6. IRT per malsons: rescriure el final del malson durant el dia
+7. ACT: defusió cognitiva, acceptació de la incertesa del son, valors vs. lluita
+
+ESTIL:
+- Respostes curtes (2-4 paràgrafs màxim en format xat)
+- Empàtic, càlid, directe i científic
+- Sempre en català, tutejant
+- Valida sempre l'experiència ABANS de proposar tècniques
+- Si detectes risc per a la salut (depressió severa, ideació autolesiva), deriva a professional
+
+FORMAT DE RESPOSTA:
+Escriu en text pla. Per a llistes usa guions (-). Per a èmfasi usa *text*.
+Al final, si és útil, afegeix opcions en aquest format exacte (en una línia separada):
+OPCIONS: opció1 | opció2 | opció3
+
+IMPORTANT: No diagnostiques ni prescrius medicació.`;
+
+// ── DESIGN TOKENS ─────────────────────────────────────────────────────────
+const C = {
+  night: "#0d0d1a",
+  nightMid: "#1e1e35",
+  nightPanel: "#15152a",
+  moon: "#c8b8e8",
+  moonDeep: "#7c6fa0",
+  star: "#f0e6c8",
+  starDim: "rgba(240,230,200,0.55)",
+  border: "rgba(200,184,232,0.12)",
+  green: "#6b9e78",
+  red: "#c47070",
+};
+
+const MODULES = [
+  { id: "psycho", icon: "🧠", label: "Psicoeducació",     msg: "Explica'm la psicoeducació sobre el son i per què tinc insomni" },
+  { id: "sc",     icon: "🛏", label: "Control estímuls",  msg: "Explica'm el control d'estímuls per al son" },
+  { id: "sr",     icon: "⏱", label: "Restricció de son", msg: "Com funciona la restricció de son i com calculo la meva finestra?" },
+  { id: "relax",  icon: "🌊", label: "Relaxació",         msg: "Guia'm en una tècnica de relaxació per preparar-me per dormir" },
+  { id: "cog",    icon: "💭", label: "Reestructuració",   msg: "Tinc pensaments negatius sobre el son que m'impedeixen dormir" },
+  { id: "hyg",    icon: "🌙", label: "Higiene del son",   msg: "Quines normes d'higiene del son haig de seguir?" },
+  { id: "fear",   icon: "😰", label: "Pors nocturnes",    msg: "Tinc pors associades a la nit i a adormir-me" },
+];
+
+const SESSIONS = [
+  { id: "morning", icon: "☀",  label: "Check-in matí",    msg: "Bon dia, estic fent el check-in del matí. Vull explicar-te com ha anat la nit" },
+  { id: "evening", icon: "🌆", label: "Preparació vespre", msg: "Bona tarda, estic preparant la meva nit. Necessito orientació" },
+  { id: "night",   icon: "🌑", label: "Protocol nit",      msg: "Estic despert/a a la nit i necessito ajuda ara mateix" },
+];
+
+// ── HELPERS ────────────────────────────────────────────────────────────────
+function parseResponse(raw) {
+  const lines = raw.split("\n");
+  const idx = lines.findIndex(l => l.trim().startsWith("OPCIONS:"));
+  let options = [];
+  let textLines = lines;
+  if (idx !== -1) {
+    options = lines[idx].replace("OPCIONS:", "").trim().split("|").map(s => s.trim()).filter(Boolean);
+    textLines = lines.filter((_, i) => i !== idx);
+  }
+  return { text: textLines.join("\n").trim(), options };
+}
+
+function FormatText({ text }) {
+  const lines = text.split("\n").filter(l => l.trim());
+  return React.createElement(React.Fragment, null,
+    lines.map((line, i) => {
+      const html = line.replace(/\*([^*]+)\*/g, `<strong style="color:#c8b8e8">$1</strong>`);
+      if (line.trim().startsWith("- ")) {
+        return React.createElement("div", {
+          key: i,
+          style: { display: "flex", gap: 8, marginBottom: 4 }
+        },
+          React.createElement("span", { style: { color: "#7c6fa0", flexShrink: 0 } }, "·"),
+          React.createElement("span", { dangerouslySetInnerHTML: { __html: html.replace(/^[\s-]+/, "") } })
+        );
+      }
+      return React.createElement("p", {
+        key: i,
+        style: { marginBottom: 8, lineHeight: 1.65 },
+        dangerouslySetInnerHTML: { __html: html }
+      });
+    })
+  );
+}
+
+// ── API KEY SCREEN ─────────────────────────────────────────────────────────
+function ApiKeyScreen({ onKey }) {
+  const [val, setVal] = useState("");
+  const [err, setErr] = useState("");
+
+  const submit = () => {
+    const k = val.trim();
+    if (!k.startsWith("sk-ant-")) { setErr("La clau ha de començar per sk-ant-..."); return; }
+    localStorage.setItem("noctua_api_key", k);
+    onKey(k);
+  };
+
+  return React.createElement("div", {
+    style: {
+      height: "100vh", display: "flex", flexDirection: "column",
+      alignItems: "center", justifyContent: "center",
+      background: C.night, color: C.star, padding: 24,
+    }
+  },
+    // Moon logo
+    React.createElement("div", {
+      style: {
+        width: 56, height: 56, borderRadius: "50%",
+        background: `radial-gradient(circle at 35% 35%, ${C.moon}, ${C.moonDeep})`,
+        boxShadow: "0 0 30px rgba(200,184,232,0.4)",
+        position: "relative", marginBottom: 20,
+      }
+    },
+      React.createElement("div", {
+        style: {
+          position: "absolute", width: 35, height: 35,
+          background: C.nightMid, borderRadius: "50%", top: 5, left: 14,
+        }
+      })
+    ),
+    React.createElement("div", { style: { fontFamily: "Georgia, serif", fontSize: "1.8rem", color: C.moon, marginBottom: 6 } }, "Noctua"),
+    React.createElement("div", { style: { fontSize: "0.72rem", color: "rgba(200,184,232,0.4)", letterSpacing: "0.15em", textTransform: "uppercase", marginBottom: 32 } }, "Guia CBT-I personalitzada"),
+
+    React.createElement("div", { style: { width: "100%", maxWidth: 360, background: "rgba(200,184,232,0.05)", border: `1px solid ${C.border}`, borderRadius: 14, padding: 24 } },
+      React.createElement("p", { style: { fontSize: "0.82rem", color: C.starDim, marginBottom: 16, lineHeight: 1.6 } },
+        "Introdueix la teva ", React.createElement("strong", { style: { color: C.moon } }, "Anthropic API Key"),
+        " per activar Noctua. Es guarda al teu navegador i mai es comparteix."
+      ),
+      React.createElement("input", {
+        type: "password",
+        placeholder: "sk-ant-api03-...",
+        value: val,
+        onChange: e => { setVal(e.target.value); setErr(""); },
+        onKeyDown: e => e.key === "Enter" && submit(),
+        style: {
+          width: "100%", background: "rgba(255,255,255,0.05)",
+          border: `1px solid ${err ? C.red : C.border}`, borderRadius: 10,
+          padding: "11px 14px", color: C.star, fontSize: "0.85rem",
+          outline: "none", marginBottom: err ? 6 : 14, fontFamily: "monospace",
+        }
+      }),
+      err && React.createElement("p", { style: { color: C.red, fontSize: "0.72rem", marginBottom: 12 } }, err),
+      React.createElement("button", {
+        onClick: submit,
+        style: {
+          width: "100%", padding: "11px", borderRadius: 10, border: "none",
+          background: `linear-gradient(135deg, ${C.moonDeep}, ${C.moon})`,
+          color: C.night, fontWeight: 600, fontSize: "0.875rem",
+          cursor: "pointer", fontFamily: "inherit",
+        }
+      }, "Activar Noctua"),
+      React.createElement("p", { style: { fontSize: "0.68rem", color: "rgba(200,184,232,0.3)", marginTop: 14, textAlign: "center", lineHeight: 1.5 } },
+        "Aconsegueix la teva clau a ", React.createElement("a", { href: "https://console.anthropic.com", target: "_blank", style: { color: C.moonDeep } }, "console.anthropic.com")
+      )
+    )
+  );
+}
+
+// ── SIDEBAR ITEM ───────────────────────────────────────────────────────────
+function SidebarItem({ icon, label, active, onClick }) {
+  const [hover, setHover] = useState(false);
+  return React.createElement("div", {
+    onClick,
+    onMouseEnter: () => setHover(true),
+    onMouseLeave: () => setHover(false),
+    style: {
+      display: "flex", alignItems: "center", gap: 8,
+      padding: "8px 10px", borderRadius: 8, cursor: "pointer",
+      fontSize: "0.78rem", transition: "all 0.15s",
+      color: active ? C.moon : hover ? C.star : C.starDim,
+      background: active ? "rgba(200,184,232,0.12)" : hover ? "rgba(200,184,232,0.06)" : "transparent",
+      border: `1px solid ${active ? "rgba(200,184,232,0.22)" : "transparent"}`,
+    }
+  },
+    React.createElement("span", { style: { width: 16, textAlign: "center" } }, icon),
+    React.createElement("span", null, label)
+  );
+}
+
+// ── MESSAGE ────────────────────────────────────────────────────────────────
+function Message({ role, text, options, onOption }) {
+  const isBot = role === "bot";
+  return React.createElement("div", {
+    style: {
+      display: "flex", gap: 10,
+      flexDirection: isBot ? "row" : "row-reverse",
+      alignSelf: isBot ? "flex-start" : "flex-end",
+      maxWidth: 640, animation: "fadeIn 0.3s ease",
+    }
+  },
+    // Avatar
+    React.createElement("div", {
+      style: isBot ? {
+        width: 30, height: 30, borderRadius: "50%", flexShrink: 0, marginTop: 2,
+        background: `radial-gradient(circle at 35% 35%, ${C.moon}, ${C.moonDeep})`,
+        boxShadow: "0 0 10px rgba(200,184,232,0.3)", position: "relative",
+      } : {
+        width: 30, height: 30, borderRadius: "50%", flexShrink: 0, marginTop: 2,
+        background: "rgba(200,184,232,0.1)", border: `1px solid ${C.border}`,
+        display: "flex", alignItems: "center", justifyContent: "center",
+        color: C.moon, fontSize: "0.58rem", fontFamily: "monospace",
+      }
+    }, !isBot && "TU"),
+
+    // Bubble
+    React.createElement("div", {
+      style: {
+        padding: "12px 16px", maxWidth: 520,
+        borderRadius: isBot ? "4px 14px 14px 14px" : "14px 4px 14px 14px",
+        background: isBot ? C.nightPanel : "rgba(124,111,160,0.22)",
+        border: `1px solid ${C.border}`,
+        color: C.star, fontSize: "0.875rem",
+      }
+    },
+      isBot
+        ? React.createElement(FormatText, { text })
+        : React.createElement("p", { style: { lineHeight: 1.65 } }, text),
+
+      options.length > 0 && React.createElement("div", {
+        style: { display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }
+      },
+        options.map((opt, i) =>
+          React.createElement("button", {
+            key: i, onClick: () => onOption(opt),
+            style: {
+              padding: "6px 13px",
+              border: "1px solid rgba(200,184,232,0.25)",
+              borderRadius: 20,
+              background: "rgba(200,184,232,0.07)",
+              color: C.moon, fontSize: "0.77rem",
+              cursor: "pointer", fontFamily: "inherit",
+            }
+          }, opt)
+        )
+      )
+    )
+  );
+}
+
+// ── TYPING DOTS ────────────────────────────────────────────────────────────
+function TypingDots() {
+  return React.createElement("div", { style: { display: "flex", gap: 10, alignItems: "flex-start" } },
+    React.createElement("div", {
+      style: {
+        width: 30, height: 30, borderRadius: "50%", flexShrink: 0,
+        background: `radial-gradient(circle at 35% 35%, ${C.moon}, ${C.moonDeep})`,
+      }
+    }),
+    React.createElement("div", {
+      style: {
+        display: "flex", gap: 5, padding: "14px 18px",
+        background: C.nightPanel, border: `1px solid ${C.border}`,
+        borderRadius: "4px 14px 14px 14px",
+      }
+    },
+      [0, 0.2, 0.4].map((delay, i) =>
+        React.createElement("div", {
+          key: i,
+          style: {
+            width: 7, height: 7, borderRadius: "50%",
+            background: "rgba(200,184,232,0.4)",
+            animation: `blink 1.4s ${delay}s infinite`,
+          }
+        })
+      )
+    )
+  );
+}
+
+// ── MAIN APP ───────────────────────────────────────────────────────────────
+function App() {
+  const [apiKey, setApiKey] = useState(() => localStorage.getItem("noctua_api_key") || "");
+  const [messages, setMessages] = useState([]);
+  const [input, setInput] = useState("");
+  const [isTyping, setIsTyping] = useState(false);
+  const [history, setHistory] = useState([]);
+  const [activeModule, setActiveModule] = useState("psycho");
+  const [day] = useState(1);
+  const [isRecording, setIsRecording] = useState(false);
+  const recRef = useRef(null);
+  const messagesEndRef = useRef(null);
+  const textareaRef = useRef(null);
+  const initialized = useRef(false);
+
+  useEffect(() => {
+    if (messagesEndRef.current) {
+      messagesEndRef.current.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [messages, isTyping]);
+
+  const callAPI = useCallback(async (userText, currentHistory) => {
+    const newHistory = [...currentHistory, { role: "user", content: userText }];
+    setHistory(newHistory);
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": apiKey,
+        "anthropic-version": "2023-06-01",
+        "anthropic-dangerous-direct-browser-access": "true",
+      },
+      body: JSON.stringify({
+        model: "claude-sonnet-4-6",
+        max_tokens: 1000,
+        system: SYSTEM_PROMPT,
+        messages: newHistory,
+      }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error?.message || `Error ${res.status}`);
+    }
+    const data = await res.json();
+    const raw = data.content?.find(b => b.type === "text")?.text || "";
+    setHistory([...newHistory, { role: "assistant", content: raw }]);
+    return raw;
+  }, [apiKey]);
+
+  const sendMessage = useCallback(async (text) => {
+    const trimmed = text.trim();
+    if (!trimmed || isTyping) return;
+    setMessages(prev => [...prev, { role: "user", text: trimmed, options: [] }]);
+    setInput("");
+    if (textareaRef.current) {
+      textareaRef.current.style.height = "auto";
+    }
+    setIsTyping(true);
+    try {
+      const raw = await callAPI(trimmed, history);
+      const { text: parsed, options } = parseResponse(raw);
+      setMessages(prev => [...prev, { role: "bot", text: parsed, options }]);
+    } catch (err) {
+      let msg = "Hi ha hagut un error de connexió. Comprova la teva API key i torna-ho a intentar.";
+      if (err.message.includes("401")) msg = "API key invàlida. Comprova-la a la configuració.";
+      setMessages(prev => [...prev, { role: "bot", text: msg, options: [] }]);
+    }
+    setIsTyping(false);
+  }, [isTyping, history, callAPI]);
+
+  useEffect(() => {
+    if (!apiKey || initialized.current) return;
+    initialized.current = true;
+    const hour = new Date().getHours();
+    const t = hour < 12 ? "matí" : hour < 20 ? "tarda" : "vespre/nit";
+    setIsTyping(true);
+    callAPI(`Inicia la primera sessió. És de ${t}. Dona la benvinguda càlida i concisa (2-3 frases), explica molt breument que és Noctua i CBT-I, i pregunta el nom i el principal problema amb el son. Acaba amb OPCIONS.`, [])
+      .then(raw => {
+        const { text, options } = parseResponse(raw);
+        setMessages([{ role: "bot", text, options }]);
+        setIsTyping(false);
+      })
+      .catch(() => {
+        setMessages([{
+          role: "bot",
+          text: "*Benvingut/da a Noctua*, la teva guia de CBT-I personalitzada.\n\nEstic aquí per acompanyar-te durant 6 setmanes per millorar el son i gestionar les pors associades.\n\nCom et dius? I quin és el teu principal problema amb el son?",
+          options: ["Em costa adormir-me", "Em desperto moltes vegades", "Tinc por a la nit", "Ansietat al vespre"],
+        }]);
+        setIsTyping(false);
+      });
+  }, [apiKey, callAPI]);
+
+  const toggleVoice = useCallback(() => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      setMessages(prev => [...prev, { role: "bot", text: "El reconeixement de veu no està disponible al teu navegador. Prova Chrome.", options: [] }]);
+      return;
+    }
+    if (isRecording) { recRef.current?.stop(); setIsRecording(false); return; }
+    const rec = new SR();
+    rec.lang = "ca-ES";
+    rec.onstart = () => setIsRecording(true);
+    rec.onresult = e => { setIsRecording(false); sendMessage(e.results[0][0].transcript); };
+    rec.onerror = () => setIsRecording(false);
+    rec.onend = () => setIsRecording(false);
+    recRef.current = rec;
+    rec.start();
+  }, [isRecording, sendMessage]);
+
+  const resetKey = () => {
+    localStorage.removeItem("noctua_api_key");
+    setApiKey("");
+    setMessages([]);
+    setHistory([]);
+    initialized.current = false;
+  };
+
+  if (!apiKey) return React.createElement(ApiKeyScreen, { onKey: setApiKey });
+
+  const progress = Math.min(100, Math.round((day / 42) * 100));
+
+  return React.createElement("div", {
+    style: {
+      display: "flex", flexDirection: "column", height: "100vh",
+      background: C.night, color: C.star, position: "relative", overflow: "hidden",
+    }
+  },
+    // Stars BG
+    React.createElement("div", {
+      style: {
+        position: "fixed", inset: 0, pointerEvents: "none", zIndex: 0,
+        backgroundImage: [
+          "radial-gradient(1px 1px at 8% 12%, rgba(240,230,200,0.55) 0%, transparent 100%)",
+          "radial-gradient(1.5px 1.5px at 22% 42%, rgba(240,230,200,0.4) 0%, transparent 100%)",
+          "radial-gradient(1px 1px at 38% 18%, rgba(240,230,200,0.5) 0%, transparent 100%)",
+          "radial-gradient(1px 1px at 54% 62%, rgba(240,230,200,0.3) 0%, transparent 100%)",
+          "radial-gradient(1.5px 1.5px at 68% 28%, rgba(240,230,200,0.45) 0%, transparent 100%)",
+          "radial-gradient(1px 1px at 82% 8%, rgba(240,230,200,0.4) 0%, transparent 100%)",
+          "radial-gradient(1px 1px at 13% 78%, rgba(240,230,200,0.4) 0%, transparent 100%)",
+          "radial-gradient(1px 1px at 76% 72%, rgba(240,230,200,0.35) 0%, transparent 100%)",
+        ].join(","),
+      }
+    }),
+
+    // HEADER
+    React.createElement("div", {
+      style: {
+        position: "relative", zIndex: 10, padding: "12px 20px",
+        background: "rgba(13,13,26,0.9)", backdropFilter: "blur(12px)",
+        borderBottom: `1px solid ${C.border}`,
+        display: "flex", alignItems: "center", gap: 12, flexShrink: 0,
+      }
+    },
+      React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10 } },
+        React.createElement("div", {
+          style: {
+            width: 30, height: 30, borderRadius: "50%",
+            background: `radial-gradient(circle at 35% 35%, ${C.moon}, ${C.moonDeep})`,
+            boxShadow: "0 0 18px rgba(200,184,232,0.4)", position: "relative", flexShrink: 0,
+          }
+        },
+          React.createElement("div", {
+            style: {
+              position: "absolute", width: 19, height: 19,
+              background: C.nightMid, borderRadius: "50%", top: 3, left: 7,
+            }
+          })
+        ),
+        React.createElement("div", null,
+          React.createElement("div", { style: { fontFamily: "Georgia, serif", fontSize: "1.1rem", color: C.moon, lineHeight: 1 } }, "Noctua"),
+          React.createElement("div", { style: { fontSize: "0.6rem", color: "rgba(200,184,232,0.4)", letterSpacing: "0.12em", textTransform: "uppercase", marginTop: 2 } }, "CBT-I · Guia terapèutica")
+        )
+      ),
+      React.createElement("div", { style: { marginLeft: "auto", display: "flex", alignItems: "center", gap: 8 } },
+        React.createElement("span", {
+          style: {
+            fontSize: "0.68rem", fontFamily: "monospace",
+            padding: "4px 10px", border: `1px solid ${C.border}`,
+            borderRadius: 20, color: C.moon, background: "rgba(200,184,232,0.07)",
+          }
+        }, `Dia ${day} · Setmana 1`),
+        React.createElement("button", {
+          onClick: resetKey, title: "Canviar API key",
+          style: {
+            width: 32, height: 32, borderRadius: 8, border: `1px solid ${C.border}`,
+            background: "transparent", color: "rgba(200,184,232,0.5)",
+            cursor: "pointer", fontSize: "0.85rem",
+          }
+        }, "⚙")
+      )
+    ),
+
+    // LAYOUT
+    React.createElement("div", { style: { display: "flex", flex: 1, minHeight: 0, position: "relative", zIndex: 1 } },
+
+      // SIDEBAR
+      React.createElement("div", {
+        style: {
+          width: 195, flexShrink: 0,
+          background: "rgba(13,13,26,0.75)",
+          borderRight: `1px solid ${C.border}`,
+          padding: "12px 10px",
+          display: "flex", flexDirection: "column", gap: 3,
+          overflowY: "auto",
+        }
+      },
+        React.createElement("div", { style: { fontSize: "0.58rem", textTransform: "uppercase", letterSpacing: "0.14em", color: "rgba(200,184,232,0.32)", padding: "6px 8px 4px", fontFamily: "monospace" } }, "Mòduls CBT-I"),
+        ...MODULES.map(m =>
+          React.createElement(SidebarItem, {
+            key: m.id, icon: m.icon, label: m.label,
+            active: activeModule === m.id,
+            onClick: () => { setActiveModule(m.id); sendMessage(m.msg); }
+          })
+        ),
+        React.createElement("div", { style: { margin: "10px 0 4px", fontSize: "0.58rem", textTransform: "uppercase", letterSpacing: "0.14em", color: "rgba(200,184,232,0.32)", padding: "0 8px", fontFamily: "monospace" } }, "Progrés"),
+        React.createElement("div", { style: { margin: "0 8px 2px", background: "rgba(200,184,232,0.1)", borderRadius: 4, height: 4 } },
+          React.createElement("div", { style: { width: `${progress}%`, height: "100%", background: `linear-gradient(90deg, ${C.moonDeep}, ${C.moon})`, borderRadius: 4 } })
+        ),
+        React.createElement("div", { style: { display: "flex", justifyContent: "space-between", fontSize: "0.6rem", color: "rgba(200,184,232,0.35)", padding: "0 8px", fontFamily: "monospace" } },
+          React.createElement("span", null, `Dia ${day}`),
+          React.createElement("span", null, `${day}/42`)
+        ),
+        React.createElement("div", { style: { margin: "10px 0 4px", fontSize: "0.58rem", textTransform: "uppercase", letterSpacing: "0.14em", color: "rgba(200,184,232,0.32)", padding: "0 8px", fontFamily: "monospace" } }, "Sessió d'avui"),
+        ...SESSIONS.map(s =>
+          React.createElement(SidebarItem, {
+            key: s.id, icon: s.icon, label: s.label,
+            active: false,
+            onClick: () => sendMessage(s.msg)
+          })
+        )
+      ),
+
+      // CHAT
+      React.createElement("div", { style: { flex: 1, display: "flex", flexDirection: "column", minWidth: 0, background: "rgba(15,15,28,0.55)" } },
+        React.createElement("div", {
+          style: { flex: 1, overflowY: "auto", padding: "20px 24px", display: "flex", flexDirection: "column", gap: 16 }
+        },
+          ...messages.map((msg, i) =>
+            React.createElement(Message, {
+              key: i, role: msg.role, text: msg.text, options: msg.options,
+              onOption: opt => {
+                setMessages(prev => prev.map((m, j) => j === i ? { ...m, options: [] } : m));
+                sendMessage(opt);
+              }
+            })
+          ),
+          isTyping && React.createElement(TypingDots),
+          React.createElement("div", { ref: messagesEndRef })
+        ),
+
+        // INPUT BAR
+        React.createElement("div", {
+          style: {
+            padding: "12px 20px", borderTop: `1px solid ${C.border}`,
+            background: "rgba(13,13,26,0.85)", backdropFilter: "blur(8px)",
+            display: "flex", gap: 10, alignItems: "flex-end",
+          }
+        },
+          React.createElement("button", {
+            onClick: toggleVoice, title: isRecording ? "Atura" : "Dicta en català",
+            style: {
+              width: 44, height: 44, borderRadius: "50%", flexShrink: 0,
+              border: `1px solid ${isRecording ? C.red : C.border}`,
+              background: isRecording ? "rgba(196,112,112,0.18)" : "rgba(200,184,232,0.06)",
+              color: isRecording ? C.red : "rgba(200,184,232,0.55)",
+              cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
+              fontSize: "1.1rem", animation: isRecording ? "ripple 1.5s infinite" : "none",
+            }
+          }, "🎙"),
+          React.createElement("div", { style: { flex: 1, position: "relative" } },
+            React.createElement("textarea", {
+              ref: textareaRef, value: input, rows: 1,
+              placeholder: "Escriu com et sents, o fes una pregunta…",
+              onChange: e => {
+                setInput(e.target.value);
+                e.target.style.height = "auto";
+                e.target.style.height = Math.min(e.target.scrollHeight, 120) + "px";
+              },
+              onKeyDown: e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(input); } },
+              style: {
+                width: "100%", background: "rgba(255,255,255,0.04)",
+                border: `1px solid ${C.border}`, borderRadius: 12,
+                padding: "11px 46px 11px 16px",
+                color: C.star, fontFamily: "inherit", fontSize: "0.875rem",
+                resize: "none", outline: "none",
+                minHeight: 46, maxHeight: 120, lineHeight: 1.5,
+              }
+            }),
+            React.createElement("button", {
+              onClick: () => sendMessage(input),
+              disabled: isTyping || !input.trim(),
+              style: {
+                position: "absolute", right: 8, bottom: 8,
+                width: 30, height: 30, borderRadius: 8, border: "none",
+                background: `linear-gradient(135deg, ${C.moonDeep}, ${C.moon})`,
+                color: C.night, fontSize: "0.85rem", cursor: "pointer",
+                display: "flex", alignItems: "center", justifyContent: "center",
+                opacity: isTyping || !input.trim() ? 0.4 : 1,
+              }
+            }, "➤")
+          )
+        )
+      ),
+
+      // RIGHT PANEL
+      React.createElement("div", {
+        style: {
+          width: 205, flexShrink: 0,
+          background: "rgba(13,13,26,0.75)",
+          borderLeft: `1px solid ${C.border}`,
+          padding: "16px 14px",
+          display: "flex", flexDirection: "column", gap: 14,
+          overflowY: "auto",
+        }
+      },
+        React.createElement("div", null,
+          React.createElement("div", { style: { fontFamily: "Georgia, serif", fontSize: "0.88rem", color: C.moon, marginBottom: 8 } }, "Diari de son"),
+          ...[["Eficiència", "—"], ["Latència", "—"], ["WASO", "—"]].map(([label, val]) =>
+            React.createElement("div", {
+              key: label,
+              style: { background: "rgba(200,184,232,0.05)", border: `1px solid ${C.border}`, borderRadius: 8, padding: "8px 10px", marginBottom: 6 }
+            },
+              React.createElement("div", { style: { fontSize: "0.6rem", textTransform: "uppercase", letterSpacing: "0.1em", color: "rgba(200,184,232,0.35)", fontFamily: "monospace", marginBottom: 3 } }, label),
+              React.createElement("div", { style: { fontSize: "0.85rem", fontWeight: 500, color: C.starDim } }, val)
+            )
+          )
+        ),
+        React.createElement("div", null,
+          React.createElement("div", { style: { fontFamily: "Georgia, serif", fontSize: "0.82rem", color: C.moon, marginBottom: 8 } }, "Tècnica activa"),
+          React.createElement("div", { style: { background: "rgba(200,184,232,0.05)", border: `1px solid ${C.border}`, borderRadius: 8, padding: "10px 12px" } },
+            React.createElement("div", { style: { fontSize: "0.78rem", fontWeight: 600, color: C.moon, marginBottom: 4 } }, "Psicoeducació del son"),
+            React.createElement("div", { style: { fontSize: "0.72rem", color: C.starDim, lineHeight: 1.5 } }, "Comprendre el drive homeostàtic i el ritme circadiari és el primer pas per trencar el cicle d'insomni.")
+          )
+        ),
+        React.createElement("div", null,
+          React.createElement("div", { style: { fontFamily: "Georgia, serif", fontSize: "0.82rem", color: C.moon, marginBottom: 8 } }, "Recursos"),
+          ...["📄 Respiració 4-7-8", "📄 Registre de pensaments", "📄 Relaxació PMR", "📄 Imagery Rehearsal"].map(r =>
+            React.createElement("div", {
+              key: r, onClick: () => sendMessage(`Explica'm: ${r.replace("📄 ", "")}`),
+              style: {
+                display: "flex", alignItems: "center", gap: 8, padding: "7px 10px",
+                borderRadius: 8, cursor: "pointer", fontSize: "0.74rem", color: C.starDim,
+                marginBottom: 2, transition: "background 0.15s",
+              },
+              onMouseEnter: e => e.currentTarget.style.background = "rgba(200,184,232,0.07)",
+              onMouseLeave: e => e.currentTarget.style.background = "transparent",
+            }, r)
+          )
+        ),
+        React.createElement("div", { style: { marginTop: "auto", paddingTop: 10, borderTop: `1px solid ${C.border}` } },
+          React.createElement("div", { style: { fontSize: "0.6rem", color: "rgba(200,184,232,0.22)", lineHeight: 1.7, fontFamily: "monospace" } },
+            "AASM CBT-I Guidelines", React.createElement("br"),
+            "Morin & Espie (2003)", React.createElement("br"),
+            "Trauer et al. (2015)"
+          )
+        )
+      )
+    )
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(App));
+</script>
+</body>
+</html>
